@@ -14,6 +14,7 @@ import SwiftUI
     // Published properties for UI binding
     var stepCount: Double = 0
     var heartRate: Double = 0
+    var workouts: [HKWorkout] = []
     var isAuthorized = false
     var isLoading = false
     var errorMessage: String?
@@ -31,7 +32,8 @@ import SwiftUI
         let readTypes: Set<HKObjectType> = [
             HKObjectType.quantityType(forIdentifier: .stepCount)!,
             HKObjectType.quantityType(forIdentifier: .heartRate)!,
-            HKObjectType.quantityType(forIdentifier: .activeEnergyBurned)!
+            HKObjectType.quantityType(forIdentifier: .activeEnergyBurned)!,
+            HKObjectType.workoutType()
         ]
         let shareTypes: Set<HKSampleType> = []
         
@@ -123,4 +125,39 @@ import SwiftUI
             healthStore.execute(query)
         }
     }
+    
+    func fetchWorkoutsFromPast9Weeks() async {
+            isLoading = true
+            
+            let calendar = Calendar.current
+            let endDate = Date()
+            let startDate = calendar.date(byAdding: .weekOfYear, value: -9, to: endDate)!
+            
+            let predicate = HKQuery.predicateForSamples(withStart: startDate, end: endDate, options: .strictStartDate)
+            let sortDescriptor = NSSortDescriptor(key: HKSampleSortIdentifierStartDate, ascending: false)
+            
+            await withCheckedContinuation { continuation in
+                let query = HKSampleQuery(
+                    sampleType: HKObjectType.workoutType(),
+                    predicate: predicate,
+                    limit: HKObjectQueryNoLimit,
+                    sortDescriptors: [sortDescriptor]
+                ) { _, samples, error in
+                    Task { @MainActor in
+                        self.isLoading = false
+                        
+                        if let error = error {
+                            self.errorMessage = error.localizedDescription
+                            continuation.resume()
+                            return
+                        }
+                        
+                        self.workouts = samples as? [HKWorkout] ?? []
+                        continuation.resume()
+                    }
+                }
+                
+                healthStore.execute(query)
+            }
+        }
 }
